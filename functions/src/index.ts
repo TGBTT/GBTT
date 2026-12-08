@@ -29,6 +29,19 @@ import {
   subscriptionLineItemsForWeeks,
   type MembershipSegment,
 } from './billingHelpers'
+import { attendanceTarget, lockHouseholdQuotes } from './family'
+
+export {
+  ensureHousehold,
+  createFamilyProfile,
+  selectTermClass,
+  unselectTermDate,
+  bookProfileSession,
+  releaseProfileSeat,
+  spendCredit,
+  giftCredit,
+  addProfileToSession,
+} from './family'
 
 initializeApp()
 
@@ -1807,6 +1820,10 @@ export const recordMemberPayment = onCall(callableOptions(), async (request) => 
     at: FieldValue.serverTimestamp(),
   })
 
+  // The first payment locks the family term rate. Later payments lock any
+  // classes added after that, without moving the household to a cheaper band.
+  await lockHouseholdQuotes(uid)
+
   return { ok: true, paymentId: ref.id }
 })
 
@@ -2293,7 +2310,6 @@ export const markAttendance = onCall(callableOptions(), async (request) => {
   }
 
   const entryRef = db.doc(`sessions/${sessionId}/roster/${memberId}`)
-  const userRef = db.doc(`users/${memberId}`)
 
   await db.runTransaction(async (tx) => {
     const entry = await tx.get(entryRef)
@@ -2307,8 +2323,19 @@ export const markAttendance = onCall(callableOptions(), async (request) => {
     }
 
     const delta = (status === 'attended' ? 1 : 0) - (previous === 'attended' ? 1 : 0)
+    const target = attendanceTarget({
+      profileId: String(entry.data()?.profileId ?? ''),
+      accountUid: String(entry.data()?.accountUid ?? ''),
+      memberId,
+    })
+    const countRef = target
+      ? db.doc(`users/${target.accountUid}/profiles/${target.profileId}`)
+      : db.doc(`users/${memberId}`)
     // All reads must happen before any write or Firestore aborts with 500.
-    const userSnap = delta !== 0 ? await tx.get(userRef) : null
+    const countSnap = delta !== 0 ? await tx.get(countRef) : null
+    const legacyRef = db.doc(`users/${memberId}`)
+    const legacySnap =
+      delta !== 0 && target && !countSnap?.exists ? await tx.get(legacyRef) : null
 
     tx.update(entryRef, {
       status,
@@ -2317,9 +2344,10 @@ export const markAttendance = onCall(callableOptions(), async (request) => {
       markedAt: FieldValue.serverTimestamp(),
     })
 
-    if (delta !== 0 && userSnap?.exists) {
+    const countTarget = countSnap?.exists ? countRef : legacySnap?.exists ? legacyRef : null
+    if (delta !== 0 && countTarget) {
       tx.set(
-        userRef,
+        countTarget,
         { attendanceSummary: { totalAttended: FieldValue.increment(delta) } },
         { merge: true },
       )

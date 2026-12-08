@@ -32,6 +32,7 @@ import {
   subscribeSeasons,
   type LiveSeasonsState,
 } from '@gbtt/shared/studio/firebase/liveSeasons'
+import { subscribeAllQuotes, type TermQuote } from '@gbtt/shared/studio/firebase/liveFamily'
 import {
   studioCalculateBillingPeriod,
   studioDeleteMemberPayment,
@@ -78,6 +79,7 @@ function MemberCard({
   onRecordPayment,
   onDeletePayment,
   onAdjust,
+  termQuote,
 }: {
   member: LiveMember
   periods: LiveBillingPeriod[]
@@ -96,6 +98,7 @@ function MemberCard({
   }) => Promise<string | null>
   onDeletePayment: (paymentId: string) => Promise<string | null>
   onAdjust: (dollars: number, note: string) => Promise<string | null>
+  termQuote?: TermQuote | null
 }) {
   const archived = isArchivedMember(member)
   const { flash, isSaved } = useFieldSaveFlash()
@@ -130,6 +133,13 @@ function MemberCard({
           {member.discountPct ? ` · ${member.discountPct}% discount` : ''}
           {` · ${money(invoiced)} invoiced · ${money(paid)} paid`}
         </p>
+        {termQuote ? (
+          <p className="hint">
+            Term · {termQuote.committedCount} classes · $
+            {(termQuote.ratePerClassCents / 100).toFixed(2)} · {money(termQuote.totalCents)}
+            {termQuote.lockedRateCents != null ? ' · rate locked' : ' · draft'}
+          </p>
+        ) : null}
 
         {periods.length ? (
           <ul className="billing-period-list">
@@ -349,12 +359,14 @@ export function MembersPayments({ role }: { role: string }) {
   const [query, setQuery] = useState('')
   const [letter, setLetter] = useState('')
   const [archiveQuery, setArchiveQuery] = useState('')
+  const [termQuotes, setTermQuotes] = useState<TermQuote[]>([])
 
   useEffect(() => subscribeMembers(setMembers), [])
   useEffect(() => subscribeBillingPeriods(setBilling), [])
   useEffect(() => subscribePayments(setPayments), [])
   useEffect(() => subscribeSeasons(setSeasons), [])
   useEffect(() => subscribePlanChangeRequests(setPlanRequests), [])
+  useEffect(() => subscribeAllQuotes(setTermQuotes), [])
 
   const resolveRequest = async (uid: string, approve: boolean) => {
     setBusyUid(uid)
@@ -505,6 +517,7 @@ export function MembersPayments({ role }: { role: string }) {
         onRecordPayment={(input) => recordPayment(m.uid, input)}
         onDeletePayment={(paymentId) => deletePayment(m.uid, paymentId)}
         onAdjust={(dollars, reason) => adjustOwed(m.uid, dollars, reason)}
+        termQuote={termQuotes.find((quote) => quote.accountUid === m.uid) ?? null}
       />
     </li>
   )
@@ -513,9 +526,8 @@ export function MembersPayments({ role }: { role: string }) {
     <section className="yacht-panel app-enter app-section">
       <h2>Members &amp; payments</h2>
       <p className="hint">
-        Recalculate builds the invoice from their weekly subscription (sessions/week × rate) from
-        enrolment, not from role-call. Record cash or bank deposits against the balance — there is
-        no payment gateway.
+        A family term quote is the upfront bill. The first cash or bank payment locks its rate.
+        Recalculate still builds the older weekly invoice. Role-call does not change either bill.
       </p>
 
       {error ? <p className="form-error">{error}</p> : null}

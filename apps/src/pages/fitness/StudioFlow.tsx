@@ -14,6 +14,7 @@ import { useLiveSettings } from '../../hooks/useLiveCatalog'
 import { currentWeekStart } from '@gbtt/shared/studio/firebase/liveSessions'
 import { WeekNavigator } from '../../components/WeekNavigator'
 import { SeasonCost } from '../../components/SeasonCost'
+import { FamilyDesk } from '../../components/FamilyDesk'
 import { StudioSignIn } from '../../components/StudioSignIn'
 import {
   studioAcceptTerms,
@@ -111,6 +112,7 @@ export default function StudioFlow() {
   const [busy, setBusy] = useState(false)
   const actionBusy = busy || overlayBusy
   const [dropIn, setDropIn] = useState<{ prompt: DropInPrompt; occ: ClassOccurrence } | null>(null)
+  const [familySessionIds, setFamilySessionIds] = useState<string[]>([])
 
   const formatMoney = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
@@ -143,9 +145,9 @@ export default function StudioFlow() {
     return {
       seasonLockedIds: season,
       weekOnlyHeldIds: weekOnly,
-      heldIds: myBookedIds,
+      heldIds: [...new Set([...myBookedIds, ...familySessionIds])],
     }
-  }, [myBookedIds, live.occurrences, lockedSlotIds])
+  }, [myBookedIds, familySessionIds, live.occurrences, lockedSlotIds])
 
   const selectedIsBooked = selected ? heldIds.includes(selected.id) : false
   const selectedIsSeasonLocked =
@@ -417,6 +419,14 @@ export default function StudioFlow() {
 
       <div className="app-sections">
       <section className="yacht-panel cal-panel app-enter app-section">
+        {member ? (
+          <FamilyDesk
+            uid={member.id}
+            selected={selected ?? null}
+            classNames={classNames}
+            onSessionIds={setFamilySessionIds}
+          />
+        ) : null}
         <h2>Mon–Fri sessions</h2>
         <p className="hint">
           Lock a session for this week only, or every week of the season. Step through upcoming

@@ -63,6 +63,36 @@ before(async () => {
       displayName: 'Someone',
       status: 'booked',
     })
+    await setDoc(doc(db, `users/${MEMBER}/profiles`, MEMBER), {
+      name: 'Alex',
+      isLead: true,
+      answers: { name: { text: 'Alex' } },
+    })
+    await setDoc(doc(db, `users/${MEMBER}/profiles`, 'child-1'), {
+      name: 'Sam',
+      isLead: false,
+      answers: {},
+    })
+    await setDoc(doc(db, 'sessions/sess-1/roster', 'child-1'), {
+      memberId: 'child-1',
+      profileId: 'child-1',
+      accountUid: MEMBER,
+      displayName: 'Sam',
+      status: 'booked',
+    })
+    await setDoc(doc(db, `users/${MEMBER}/termQuotes`, 'term-1'), {
+      status: 'draft',
+      totalCents: 4000,
+      committedCount: 4,
+      ratePerClassCents: 1000,
+    })
+    await setDoc(doc(db, `users/${MEMBER}/credits`, 'cred-1'), { status: 'available' })
+    await setDoc(doc(db, 'healthFormTemplate', 'current'), {
+      questions: [{ id: 'name', label: 'Name', required: true }],
+    })
+    await setDoc(doc(db, 'discountBands', 'default'), {
+      bands: [{ minClasses: 1, ratePerClass: 20 }],
+    })
     await setDoc(doc(db, 'seasons', 'term-1'), {
       name: 'Term 1',
       startDate: '2026-02-02',
@@ -700,6 +730,85 @@ describe('broadcast outbox', () => {
 
   it('member cannot read the outbox', async () => {
     await assertFails(getDoc(doc(memberDb(), 'outbox', 'msg1')))
+  })
+})
+
+describe('family profiles, quotes, and roll-call seats', () => {
+  it('member cannot create a profile directly, so a sixth profile cannot be added from the client', async () => {
+    await assertFails(
+      setDoc(doc(memberDb(), `users/${MEMBER}/profiles`, 'sixth'), { name: 'Extra', isLead: false }),
+    )
+  })
+
+  it('member can save health answers on their own profile', async () => {
+    await assertSucceeds(
+      updateDoc(doc(memberDb(), `users/${MEMBER}/profiles`, 'child-1'), {
+        answers: { name: { text: 'Sam' } },
+      }),
+    )
+  })
+
+  it('member cannot make a family profile the lead', async () => {
+    await assertFails(
+      updateDoc(doc(memberDb(), `users/${MEMBER}/profiles`, 'child-1'), { isLead: true }),
+    )
+  })
+
+  it('member can read their term quote and cannot rewrite the total', async () => {
+    await assertSucceeds(getDoc(doc(memberDb(), `users/${MEMBER}/termQuotes`, 'term-1')))
+    await assertFails(
+      updateDoc(doc(memberDb(), `users/${MEMBER}/termQuotes`, 'term-1'), { totalCents: 0 }),
+    )
+  })
+
+  it('member can read a credit and cannot mint one', async () => {
+    await assertSucceeds(getDoc(doc(memberDb(), `users/${MEMBER}/credits`, 'cred-1')))
+    await assertFails(
+      setDoc(doc(memberDb(), `users/${MEMBER}/credits`, 'forged'), { status: 'available' }),
+    )
+  })
+
+  it('another member cannot read this login’s credit', async () => {
+    const db = testEnv.authenticatedContext(OTHER, { role: 'member' }).firestore()
+    await assertFails(getDoc(doc(db, `users/${MEMBER}/credits`, 'cred-1')))
+  })
+
+  it('the login can read a family member’s seat, and someone else cannot', async () => {
+    await assertSucceeds(getDoc(doc(memberDb(), 'sessions/sess-1/roster', 'child-1')))
+    const db = testEnv.authenticatedContext(OTHER, { role: 'member' }).firestore()
+    await assertFails(getDoc(doc(db, 'sessions/sess-1/roster', 'child-1')))
+  })
+
+  it('trainer can read the family seat for roll call', async () => {
+    await assertSucceeds(getDoc(doc(trainerDb(), 'sessions/sess-1/roster', 'child-1')))
+  })
+
+  it('member can read the health form and cannot change its questions', async () => {
+    await assertSucceeds(getDoc(doc(memberDb(), 'healthFormTemplate', 'current')))
+    await assertFails(
+      updateDoc(doc(memberDb(), 'healthFormTemplate', 'current'), { questions: [] }),
+    )
+  })
+
+  it('admin can edit the health form and the discount bands', async () => {
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'healthFormTemplate', 'current'), {
+        questions: [{ id: 'name', label: 'Preferred name', required: true }],
+      }),
+    )
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'discountBands', 'default'), {
+        bands: [{ minClasses: 8, ratePerClass: 16 }],
+      }),
+    )
+  })
+
+  it('member cannot set their own discount band', async () => {
+    await assertFails(
+      setDoc(doc(memberDb(), 'discountBands', 'default'), {
+        bands: [{ minClasses: 1, ratePerClass: 1 }],
+      }),
+    )
   })
 })
 

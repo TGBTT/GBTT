@@ -8,8 +8,8 @@ import {
   shiftWeekStart,
   weekRangeLabel,
 } from '@gbtt/shared/studio/firebase/liveSessions'
-import type { LiveMember } from '@gbtt/shared/studio/firebase/liveMembers'
-import { studioAddMemberToSession } from '@gbtt/shared/studio/studioAuth'
+import { studioAddProfileToSession } from '@gbtt/shared/studio/studioAuth'
+import type { RollPerson } from './RoleCallRoster'
 import { formatSessionAttending } from '../shared/fitnessStudio'
 import { useLiveSessions, usePendingAttendance, useSessionRoster } from '../hooks/useLiveSessions'
 import { RoleCallRoster } from './RoleCallRoster'
@@ -18,7 +18,7 @@ import { WorkingOverlay, useWorkingOverlay } from './WorkingOverlay'
 type PendingPick = 'first' | 'last' | 'current' | null
 
 interface RoleCallOverlayProps {
-  members: Pick<LiveMember, 'uid' | 'name'>[]
+  members: RollPerson[]
   classNames: Record<string, string>
   onClose: () => void
 }
@@ -238,10 +238,18 @@ export function RoleCallOverlay({ members, classNames, onClose }: RoleCallOverla
             onAddMember={() => {
               void (async () => {
                 setActionError(null)
-                const memberId = addMemberId
+                const person = members.find((item) => item.uid === addMemberId)
                 const complimentary = addComplimentary
                 const err = await runWithOverlay(
-                  () => studioAddMemberToSession(occ.id, memberId, { complimentary }),
+                  () =>
+                    person
+                      ? studioAddProfileToSession({
+                          sessionId: occ.id,
+                          accountUid: person.accountUid ?? person.uid,
+                          profileId: person.uid,
+                          complimentary,
+                        })
+                      : Promise.resolve('Choose a person.'),
                   {
                     working: complimentary
                       ? 'Adding makeup seat…'

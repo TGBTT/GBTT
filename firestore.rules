@@ -117,8 +117,12 @@ service cloud.firestore {
       // Members never write roster entries directly: capacity, membership
       // status and the transfer window are enforced by the bookSession /
       // cancelBooking callables. Direct writes would bypass all of it.
-      match /roster/{userId} {
-        allow read: if isStaff() || isOwner(userId);
+      // The document id is the profile. The lead profile still uses the login
+      // id. Other family members are readable by the login stored on the seat.
+      match /roster/{seatId} {
+        allow read: if isStaff()
+          || isOwner(seatId)
+          || (isSignedIn() && resource.data.accountUid == request.auth.uid);
         allow write: if isStaff();
       }
     }
@@ -189,6 +193,39 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isAdmin();
       }
+
+      // Family members under this login. Creating one is a callable so the
+      // cap of five cannot be bypassed. The lead may correct a name and the
+      // health answers, and nothing that decides a price.
+      match /profiles/{profileId} {
+        allow read: if isOwner(uid) || isStaff();
+        allow create, delete: if false;
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers', 'name']);
+      }
+
+      match /termQuotes/{termId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false;
+      }
+
+      match /credits/{creditId} {
+        allow read: if isOwner(uid) || isStaff();
+        allow write: if false;
+      }
+    }
+
+    // Enrolment questions. Admin edits the template; every signed-in member
+    // reads it so a family can fill the current form.
+    match /healthFormTemplate/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Descending per-class rates for a family term, by class count.
+    match /discountBands/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
     }
 
     // Private health / risk notes for a client. Staff (Tom + covering trainer)

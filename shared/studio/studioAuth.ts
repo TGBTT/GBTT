@@ -382,6 +382,131 @@ export async function studioMarkAttendance(
   }
 }
 
+function callableError(e: unknown, fallback: string): string {
+  return e instanceof Error ? e.message : fallback
+}
+
+/** Make sure the signed-in person has a lead profile. */
+export async function studioEnsureHousehold(): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'ensureHousehold')({})
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not open the family profiles.')
+  }
+}
+
+export async function studioCreateFamilyProfile(name: string): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'createFamilyProfile')({ name })
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not add this profile.')
+  }
+}
+
+export async function studioSelectTermClass(input: {
+  profileId: string
+  seasonId: string
+  slotId: string
+}): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'selectTermClass')(input)
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not book that class for the term.')
+  }
+}
+
+export async function studioUnselectTermDate(input: {
+  profileId: string
+  sessionId: string
+  seasonId: string
+}): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'unselectTermDate')(input)
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not remove that date.')
+  }
+}
+
+export async function studioBookProfileSession(
+  profileId: string,
+  sessionId: string,
+): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'bookProfileSession')({ profileId, sessionId })
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not book this class.')
+  }
+}
+
+export async function studioReleaseProfileSeat(input: {
+  profileId: string
+  sessionId: string
+  seasonId?: string
+}): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'releaseProfileSeat')(input)
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not release this class.')
+  }
+}
+
+export async function studioSpendCredit(profileId: string, sessionId: string): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'spendCredit')({ profileId, sessionId })
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not use a credit.')
+  }
+}
+
+export async function studioGiftCredit(email: string): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'giftCredit')({ email })
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not send this credit.')
+  }
+}
+
+/** Staff add one profile to a class. Complimentary seats spend a studio credit. */
+export async function studioAddProfileToSession(input: {
+  sessionId: string
+  accountUid: string
+  profileId: string
+  complimentary?: boolean
+}): Promise<string | null> {
+  const functions = getFirebaseFunctions()
+  if (!functions) return 'Firebase not configured.'
+  try {
+    await httpsCallable(functions, 'addProfileToSession')(input)
+    return null
+  } catch (e) {
+    return callableError(e, 'Could not add this person.')
+  }
+}
+
 /** Staff add a client to a session (phone bookings, walk-ins, makeup). */
 export async function studioAddMemberToSession(
   sessionId: string,

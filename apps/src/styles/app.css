@@ -7041,4 +7041,45 @@ table.hall-time-grid {
   cursor: not-allowed;
 }
 
+.family-desk,
+.family-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.family-chips,
+.family-add,
+.family-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.family-add input,
+.family-question input {
+  min-width: 10rem;
+}
+
+.family-total,
+.family-credit-count {
+  margin: 0;
+}
+
+.family-yesno p {
+  margin: 0.75rem 0 0.35rem;
+}
+
+.role-call-health {
+  margin: 0.2rem 0 0.6rem 1.6rem;
+  font-size: 0.85rem;
+}
+
+.role-call-health ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1rem;
+}
+
 

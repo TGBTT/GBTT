@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ClassTypeDescription } from '@gbtt/shared/studio/ClassTypeDescription'
 import {
-  studioAddMemberToSession,
+  studioAddProfileToSession,
   studioLogout,
   studioRemoveSession,
   studioRemoveSlotSessions,
@@ -63,6 +63,12 @@ import {
 import { AppOutsideShell } from '../../components/AppChrome'
 import { RoleCallOverlay } from '../../components/RoleCallOverlay'
 import { RoleCallRoster } from '../../components/RoleCallRoster'
+import { rollPeople } from '../../components/rollPeople'
+import { DiscountBandsEditor } from '../../components/DiscountBandsEditor'
+import { HealthTemplateEditor } from '../../components/HealthTemplateEditor'
+import { subscribeAllProfiles, subscribeHealthTemplate } from '@gbtt/shared/studio/firebase/liveFamily'
+import type { FamilyProfile } from '@gbtt/shared/studio/firebase/liveFamily'
+import type { HealthQuestion } from '@gbtt/shared/studio/healthForm'
 import { WeekSessionCalendar } from '../../components/WeekSessionCalendar'
 import {
   useLiveSessions,
@@ -477,6 +483,14 @@ export default function ClassBoard() {
   // Everyone on the roll, split by the role claim: clients to bill and screen
   // for risk, and the elevated few who can run the board in Tom's absence.
   const users = liveMembers.members.filter((u) => u.role === 'member')
+  const [familyProfiles, setFamilyProfiles] = useState<FamilyProfile[]>([])
+  const [healthQuestions, setHealthQuestions] = useState<HealthQuestion[]>([])
+  useEffect(() => subscribeAllProfiles((state) => setFamilyProfiles(state.profiles)), [])
+  useEffect(() => subscribeHealthTemplate(setHealthQuestions), [])
+  const people = useMemo(
+    () => rollPeople(users, familyProfiles, healthQuestions),
+    [users, familyProfiles, healthQuestions],
+  )
   const team = liveMembers.members.filter((u) => u.role === 'trainer' || u.role === 'admin')
   const site = siteContent.content
   const equipment = settingsState.settings.equipmentChecked
@@ -872,7 +886,7 @@ export default function ClassBoard() {
                   rosterStatus={liveRoster.status}
                   fromCache={liveRoster.fromCache}
                   error={actionError}
-                  members={users}
+                  members={people}
                   addMemberId={addMemberId}
                   onAddMemberIdChange={setAddMemberId}
                   complimentaryAdd={addComplimentary}
@@ -886,11 +900,18 @@ export default function ClassBoard() {
                   onAddMember={() => {
                     void (async () => {
                       setActionError(null)
-                      const memberId = addMemberId
+                      const person = people.find((item) => item.uid === addMemberId)
                       const complimentary = addComplimentary
                       const err = await runWithOverlay(
                         () =>
-                          studioAddMemberToSession(selectedOcc.id, memberId, { complimentary }),
+                          person
+                            ? studioAddProfileToSession({
+                                sessionId: selectedOcc.id,
+                                accountUid: person.accountUid ?? person.uid,
+                                profileId: person.uid,
+                                complimentary,
+                              })
+                            : Promise.resolve('Choose a person.'),
                         {
                           working: complimentary
                             ? 'Adding makeup seat…'
@@ -1680,8 +1701,46 @@ export default function ClassBoard() {
           </label>
           <p className="hint">
             This is the value the booking functions enforce when a member tries to cancel or move a
-            class.
+            weekly class.
           </p>
+          <label className="field">
+            Release cutoff (hours before a family class)
+            <FieldControl saved={isSaved('release-cutoff')}>
+              <input
+                type="number"
+                min={0}
+                key={`release-${settingsState.status}`}
+                defaultValue={settingsState.settings.releaseCutoffHours}
+                onBlur={async (e) => {
+                  const hours = Number(e.target.value)
+                  if (hours === settingsState.settings.releaseCutoffHours) return
+                  const err = await saveSettings({ releaseCutoffHours: hours })
+                  setActionError(err)
+                  if (!err) flashSaved('release-cutoff')
+                }}
+              />
+            </FieldControl>
+          </label>
+          <label className="field">
+            Credit join cutoff (minutes before class)
+            <FieldControl saved={isSaved('credit-join')}>
+              <input
+                type="number"
+                min={0}
+                key={`join-${settingsState.status}`}
+                defaultValue={settingsState.settings.creditJoinCutoffMinutes}
+                onBlur={async (e) => {
+                  const minutes = Number(e.target.value)
+                  if (minutes === settingsState.settings.creditJoinCutoffMinutes) return
+                  const err = await saveSettings({ creditJoinCutoffMinutes: minutes })
+                  setActionError(err)
+                  if (!err) flashSaved('credit-join')
+                }}
+              />
+            </FieldControl>
+          </label>
+          <DiscountBandsEditor />
+          <HealthTemplateEditor />
           <h3>Session pricing</h3>
           <p className="hint">
             Per-class rate for each commitment level. The drop-in rate is what a one-off booking is
@@ -1961,7 +2020,7 @@ export default function ClassBoard() {
       </div>
       {roleCallOpen ? (
         <RoleCallOverlay
-          members={users}
+          members={people}
           classNames={classNames}
           onClose={() => setRoleCallOpen(false)}
         />

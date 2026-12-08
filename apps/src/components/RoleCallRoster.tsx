@@ -1,6 +1,15 @@
-import type { LiveMember } from '@gbtt/shared/studio/firebase/liveMembers'
 import type { LiveStatus } from '@gbtt/shared/studio/firebase/liveSessions'
 import type { RosterEntry } from '@gbtt/shared/studio/fitnessStudio'
+
+export interface RollPerson {
+  uid: string
+  name: string
+  accountUid?: string
+  limitations?: string
+  riskNotes?: string
+  healthFlag?: string
+  healthLines?: string[]
+}
 
 interface RoleCallRosterProps {
   heading?: string
@@ -8,7 +17,7 @@ interface RoleCallRosterProps {
   rosterStatus: LiveStatus
   fromCache?: boolean
   error: string | null
-  members: Pick<LiveMember, 'uid' | 'name' | 'limitations' | 'riskNotes'>[]
+  members: RollPerson[]
   addMemberId: string
   onAddMemberIdChange: (id: string) => void
   complimentaryAdd?: boolean
@@ -18,14 +27,14 @@ interface RoleCallRosterProps {
   addBusy?: boolean
 }
 
-function staffNoteFor(
-  memberId: string | undefined,
-  members: Pick<LiveMember, 'uid' | 'limitations' | 'riskNotes'>[],
-): string | null {
+function personFor(memberId: string | undefined, members: RollPerson[]): RollPerson | null {
   if (!memberId) return null
-  const member = members.find((m) => m.uid === memberId)
-  if (!member) return null
-  const bits = [member.limitations.trim(), member.riskNotes.trim()].filter(Boolean)
+  return members.find((m) => m.uid === memberId) ?? null
+}
+
+function staffNoteFor(person: RollPerson | null): string | null {
+  if (!person) return null
+  const bits = [person.limitations?.trim() ?? '', person.riskNotes?.trim() ?? ''].filter(Boolean)
   return bits.length ? bits.join(' · ') : null
 }
 
@@ -58,7 +67,10 @@ export function RoleCallRoster({
       ) : null}
       <ul className="role-call-list">
         {roster.map((r) => {
-          const note = staffNoteFor(r.memberId, members)
+          const person = personFor(r.memberId, members)
+          const note = staffNoteFor(person)
+          const flag = person?.healthFlag
+          const lines = person?.healthLines ?? []
           return (
           <li key={`${r.memberId ?? r.displayName}`}>
             <label className={`exercise-check${r.status === 'attended' ? ' on' : ''}`}>
@@ -73,6 +85,7 @@ export function RoleCallRoster({
               <span>
                 {r.displayName}
                 {r.kind === 'guest' ? ' *' : ''}
+                {flag ? ` · ${flag}` : ''}
                 {r.complimentary
                   ? ' (makeup)'
                   : r.bookedBy === 'admin'
@@ -80,6 +93,16 @@ export function RoleCallRoster({
                     : ''}
               </span>
             </label>
+            {lines.length ? (
+              <details className="role-call-health">
+                <summary>Health form</summary>
+                <ul>
+                  {lines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             {note ? <p className="hint role-call-note">{note}</p> : null}
           </li>
           )
