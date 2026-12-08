@@ -34,12 +34,13 @@ export default function Hub() {
               <Link to="/fitness/classboard" className="hub-card">
                 <AppCardImage id="classboard" />
                 <div className="hub-card-body">
-                  <p className="hub-card-kind">For Tom &amp; trainers</p>
-                  <h2>Trainer admin</h2>
+                  <p className="hub-card-kind">For Tom &amp; covering trainer</p>
+                  <h2>Staff console</h2>
                   <p>
-                    Schedule, roll-call, payments, risk, legal, notify, reminders, and site content.
+                    Class lists and role-call for the trainer; full admin (billing, profiles, site)
+                    for Tom.
                   </p>
-                  <span className="hub-card-go">Open trainer admin →</span>
+                  <span className="hub-card-go">Open staff console →</span>
                 </div>
               </Link>
             </div>

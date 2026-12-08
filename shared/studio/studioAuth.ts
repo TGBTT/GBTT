@@ -765,53 +765,6 @@ export async function studioRemoveSession(
   }
 }
 
-export interface CalendarSubscribeLinks {
-  error: string | null
-  /** One-click add for people already in Google Calendar. */
-  htmlLink: string
-  /** The ICS address to paste into Apple Calendar, Outlook or anything else. */
-  icsUrl: string
-  publicUrl: string
-}
-
-/**
- * Where to subscribe to the shared class timetable.
- *
- * Returned from the server rather than built here: the calendar id is Tom's,
- * not something the client should carry, and the server caches the lookup so
- * every app load does not cost an Apps Script call.
- */
-export async function studioCalendarSubscribeLinks(): Promise<CalendarSubscribeLinks> {
-  const functions = getFirebaseFunctions()
-  const empty = { htmlLink: '', icsUrl: '', publicUrl: '' }
-  if (!functions) return { error: 'Firebase not configured.', ...empty }
-  try {
-    const res = await httpsCallable(functions, 'getCalendarSubscribeUrl')({})
-    const d = (res.data ?? {}) as Record<string, unknown>
-    const htmlLink = String(d.htmlLink ?? '')
-    const icsUrl = String(d.icsUrl ?? '')
-    const publicUrl = String(d.publicUrl ?? '')
-    const serverError =
-      typeof d.error === 'string' && d.error.trim() ? d.error.trim() : null
-    // Soft failures return ok:false with empty links instead of throwing. Treat
-    // those as errors so the UI leaves “Loading…” for the ask-Tom path.
-    if (d.ok === false || !icsUrl) {
-      return {
-        error: serverError ?? 'The shared class calendar is not available yet.',
-        htmlLink,
-        icsUrl,
-        publicUrl,
-      }
-    }
-    return { error: null, htmlLink, icsUrl, publicUrl }
-  } catch (e) {
-    return {
-      error: e instanceof Error ? e.message : 'Could not load the calendar link.',
-      ...empty,
-    }
-  }
-}
-
 export interface RemoveSlotSessionsResult {
   error: string | null
   deleted: number
@@ -1016,24 +969,6 @@ export async function studioSetShowName(value: boolean): Promise<string | null> 
     return null
   } catch (e) {
     return e instanceof Error ? e.message : 'Could not save that preference.'
-  }
-}
-
-/**
- * Member-owned health notes for class safety.
- *
- * Only `limitations` is written — merge keeps staff `riskNotes` intact, and
- * rules freeze that field for anyone who is not an admin.
- */
-export async function studioSaveMyLimitations(limitations: string): Promise<string | null> {
-  const user = getFirebaseAuth()?.currentUser
-  const db = getFirestoreDb()
-  if (!user || !db) return 'Sign in first.'
-  try {
-    await setDoc(doc(db, 'users', user.uid), { clinical: { limitations } }, { merge: true })
-    return null
-  } catch (e) {
-    return e instanceof Error ? e.message : 'Could not save your health notes.'
   }
 }
 

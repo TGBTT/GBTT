@@ -13,9 +13,11 @@
 import {
   collection,
   collectionGroup,
+  deleteField,
   doc,
   onSnapshot,
   setDoc,
+  updateDoc,
   type DocumentData,
 } from 'firebase/firestore'
 import { getFirestoreDb } from './init'
@@ -65,7 +67,9 @@ export interface LiveMember {
   statusBeforeArchive: string
   /** 'member', or 'trainer'/'admin' for a client Tom has elevated. */
   role: string
+  /** Staff-only private health notes (from `/memberHealth`). */
   limitations: string
+  /** Staff-only risk notes (from `/memberHealth`). */
   riskNotes: string
   planId: string
   classesPerWeek: number
@@ -83,8 +87,6 @@ export interface LiveProfile {
   creditsRemaining: number
   showNameToClassmates: boolean
   termsAccepted: boolean
-  /** Member-owned health notes; staff risk notes are never exposed here. */
-  limitations: string
   /** The plan they have asked to move to, while Tom has yet to action it. */
   pendingPlanId: string | null
   pendingPlanName: string | null
@@ -127,12 +129,18 @@ export interface LivePaymentsState {
   error?: string
 }
 
-function mapMember(uid: string, data: DocumentData): LiveMember {
+function mapMember(
+  uid: string,
+  data: DocumentData,
+  health?: { limitations?: string; riskNotes?: string } | null,
+): LiveMember {
   const profile = (data.profile ?? {}) as DocumentData
   const membership = (data.membership ?? {}) as DocumentData
   const billing = (data.billing ?? {}) as DocumentData
   const attendance = (data.attendanceSummary ?? {}) as DocumentData
-  const clinical = (data.clinical ?? {}) as DocumentData
+  // Legacy fallback: older accounts stored notes on the user doc. Prefer
+  // `/memberHealth` and clear the legacy map on the next staff save.
+  const legacy = (data.clinical ?? {}) as DocumentData
 
   return {
     uid,
@@ -141,8 +149,8 @@ function mapMember(uid: string, data: DocumentData): LiveMember {
     status: String(profile.status ?? 'pending'),
     statusBeforeArchive: String(profile.statusBeforeArchive ?? ''),
     role: String(profile.role ?? 'member'),
-    limitations: String(clinical.limitations ?? ''),
-    riskNotes: String(clinical.riskNotes ?? ''),
+    limitations: String(health?.limitations ?? legacy.limitations ?? ''),
+    riskNotes: String(health?.riskNotes ?? legacy.riskNotes ?? ''),
     planId: String(membership.planId ?? 'casual'),
     classesPerWeek: Number(membership.classesPerWeek ?? 0),
     discountPct: Number(billing.customDiscountPct ?? 0),
@@ -210,7 +218,6 @@ export function subscribeMyProfile(
     const membership = (latest.membership ?? {}) as DocumentData
     const preferences = (latest.preferences ?? {}) as DocumentData
     const compliance = (latest.compliance ?? {}) as DocumentData
-    const clinical = (latest.clinical ?? {}) as DocumentData
 
     onChange({
       status: 'ready',
@@ -223,7 +230,6 @@ export function subscribeMyProfile(
         creditsRemaining: Number(membership.creditsRemaining ?? 0),
         showNameToClassmates: preferences.showNameToClassmates !== false,
         termsAccepted: Boolean(compliance.termsAcceptedAt),
-        limitations: String(clinical.limitations ?? ''),
         pendingPlanId,
         pendingPlanName,
       },
@@ -288,6 +294,9 @@ export function subscribePlanChangeRequests(
  * Deliberately unfiltered by role: the team list is just the elevated end of
  * the same roll, so filtering here would mean a second listener over the same
  * documents. Callers narrow by `role`.
+ *
+ * Private health notes live in `/memberHealth` and are merged in here so the
+ * admin/trainer screens never pull that data through a member-readable path.
  */
 export function subscribeMembers(onChange: (state: LiveMembersState) => void): () => void {
   const db = getFirestoreDb()
@@ -298,16 +307,68 @@ export function subscribeMembers(onChange: (state: LiveMembersState) => void): (
 
   onChange({ status: 'loading', members: [] })
 
-  return onSnapshot(
+  let usersById: Record<string, DocumentData> = {}
+  let healthById: Record<string, { limitations: string; riskNotes: string }> = {}
+  let usersReady = false
+  let healthReady = false
+  let lastError: string | undefined
+
+  const emit = () => {
+    if (!usersReady || !healthReady) return
+    if (lastError) {
+      onChange({ status: 'error', members: [], error: lastError })
+      return
+    }
+    const members = Object.keys(usersById)
+      .map((uid) => mapMember(uid, usersById[uid], healthById[uid]))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    onChange({ status: 'ready', members })
+  }
+
+  const stopUsers = onSnapshot(
     collection(db, 'users'),
     (snap) => {
-      const members = snap.docs
-        .map((d) => mapMember(d.id, d.data()))
-        .sort((a, b) => a.name.localeCompare(b.name))
-      onChange({ status: 'ready', members })
+      usersById = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]))
+      usersReady = true
+      lastError = undefined
+      emit()
     },
-    (err) => onChange({ status: 'error', members: [], error: err.message }),
+    (err) => {
+      usersReady = true
+      lastError = err.message
+      emit()
+    },
   )
+
+  const stopHealth = onSnapshot(
+    collection(db, 'memberHealth'),
+    (snap) => {
+      healthById = Object.fromEntries(
+        snap.docs.map((d) => {
+          const data = d.data()
+          return [
+            d.id,
+            {
+              limitations: String(data.limitations ?? ''),
+              riskNotes: String(data.riskNotes ?? ''),
+            },
+          ]
+        }),
+      )
+      healthReady = true
+      emit()
+    },
+    (err) => {
+      healthReady = true
+      lastError = err.message
+      emit()
+    },
+  )
+
+  return () => {
+    stopUsers()
+    stopHealth()
+  }
 }
 
 /**
@@ -346,10 +407,10 @@ export function subscribeBillingPeriods(onChange: (state: LiveBillingState) => v
 }
 
 /**
- * Save a member's limitations and risk notes.
+ * Save private health / risk notes for a client.
  *
- * Admin-only by rules: `clinical` is one of the fields a member may not change
- * on their own document, so what a trainer reads at the door is what Tom wrote.
+ * Staff only (`/memberHealth`). Also clears any legacy `clinical` map left on
+ * the user profile so members cannot keep reading old notes from their own doc.
  */
 export async function saveMemberClinical(
   uid: string,
@@ -358,7 +419,12 @@ export async function saveMemberClinical(
   const db = getFirestoreDb()
   if (!db) return 'Firebase not configured.'
   try {
-    await setDoc(doc(db, 'users', uid), { clinical }, { merge: true })
+    await setDoc(doc(db, 'memberHealth', uid), clinical, { merge: true })
+    try {
+      await updateDoc(doc(db, 'users', uid), { clinical: deleteField() })
+    } catch {
+      // Fine when there was no legacy `clinical` map to strip.
+    }
     return null
   } catch (e) {
     return e instanceof Error ? e.message : 'Could not save these notes.'

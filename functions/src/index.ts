@@ -605,10 +605,15 @@ export const createMemberAccount = onCall(
       preferences: { showNameToClassmates: true },
       compliance: {},
       billing: { balanceCents: 0 },
-      clinical: { riskNotes: '', limitations: '' },
       attendanceSummary: { totalAttended: 0 },
       createdAt: FieldValue.serverTimestamp(),
       createdBy: request.auth!.uid,
+    })
+
+    // Private health notes stay off the member-readable user doc.
+    await db.doc(`memberHealth/${userRecord.uid}`).set({
+      limitations: '',
+      riskNotes: '',
     })
 
     const ratePerClassCents = await loadPlanRateCents(planId)

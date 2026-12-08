@@ -166,20 +166,21 @@ const TickIcon = () => (
 
 const ALL_TABS: { id: Tab; label: string; adminOnly?: boolean }[] = [
   { id: 'schedule', label: 'Schedule' },
-  { id: 'sessions', label: 'Add & remove sessions' },
+  { id: 'sessions', label: 'Add & remove sessions', adminOnly: true },
   { id: 'seasons', label: 'Seasons & holidays', adminOnly: true },
-  { id: 'members', label: 'Members & payments' },
+  { id: 'members', label: 'Members & payments', adminOnly: true },
   { id: 'clients', label: 'Add client accounts', adminOnly: true },
-  { id: 'risk', label: 'Risk & notes' },
+  { id: 'risk', label: 'Member profiles' },
   { id: 'legal', label: 'Legal & payments copy', adminOnly: true },
   { id: 'notify', label: 'Notify', adminOnly: true },
   { id: 'reminders', label: 'Reminders' },
-  { id: 'team', label: 'Team' },
+  { id: 'team', label: 'Team', adminOnly: true },
   { id: 'site', label: 'Site content', adminOnly: true },
 ]
 
 /**
- * Admin console. A trainer signs in here too, and gets a restricted set of tabs.
+ * Staff console. Tom (admin) gets the full set; a covering trainer gets
+ * schedule, role-call, member health profiles, and day-of reminders.
  */
 export default function ClassBoard() {
   const [, bumpSession] = useState(0)
@@ -761,11 +762,14 @@ export default function ClassBoard() {
       <div className="app-sections">
       <header className="classboard-top app-section">
         <div>
-          <p className="app-badge">Admin · {session?.name} ({role})</p>
-          <h1>Backend management</h1>
+          <p className="app-badge">
+            {role === 'admin' ? 'Admin' : 'Trainer'} · {session?.name}
+          </p>
+          <h1>{role === 'admin' ? 'Studio admin' : 'Class list & role-call'}</h1>
           <p className="app-sub">
-            Schedule, role-call, payments, risk notes, legal copy, subscriber email, reminders,
-            trainers, and public site text.
+            {role === 'admin'
+              ? 'Full studio controls: schedule, billing, member profiles, legal copy, and site text.'
+              : 'See this week’s classes, take role-call, and read or update private client health notes.'}
           </p>
         </div>
         <div className="btn-row">
@@ -989,7 +993,7 @@ export default function ClassBoard() {
                     </select>
                   </label>
                 </div>
-                {staff ? (
+                {role === 'admin' ? (
                   <p className="hint">
                     Sessions are added and removed from the{' '}
                     <button
@@ -1076,27 +1080,29 @@ export default function ClassBoard() {
                     </label>
                   </>
                 ) : null}
-                <label className="field">
-                  Max capacity
-                  <FieldControl saved={isSaved(`class-cap-${selected.id}`)}>
-                    <input
-                      type="number"
-                      min={4}
-                      max={27}
-                      defaultValue={selected.cap}
-                      key={`cap-${selected.id}`}
-                      disabled={role !== 'admin'}
-                      onBlur={async (e) => {
-                        const cap = Number(e.target.value)
-                        if (cap === selected.cap) return
-                        const err = await saveClassType(selected.id, { cap })
-                        setActionError(err)
-                        if (!err) flashSaved(`class-cap-${selected.id}`)
-                      }}
-                    />
-                  </FieldControl>
-                </label>
+                {role === 'admin' ? (
+                  <label className="field">
+                    Max capacity
+                    <FieldControl saved={isSaved(`class-cap-${selected.id}`)}>
+                      <input
+                        type="number"
+                        min={4}
+                        max={27}
+                        defaultValue={selected.cap}
+                        key={`cap-${selected.id}`}
+                        onBlur={async (e) => {
+                          const cap = Number(e.target.value)
+                          if (cap === selected.cap) return
+                          const err = await saveClassType(selected.id, { cap })
+                          setActionError(err)
+                          if (!err) flashSaved(`class-cap-${selected.id}`)
+                        }}
+                      />
+                    </FieldControl>
+                  </label>
+                ) : null}
               </section>
+              {role === 'admin' ? (
               <section>
                 <h2>Default exercises</h2>
                 <div className="exercise-checks">
@@ -1127,96 +1133,93 @@ export default function ClassBoard() {
                             ex.name
                           )}
                         </label>
-                        {role === 'admin' ? (
-                          <span className="icon-btn-row">
-                            {renameExerciseId === ex.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  title="Save name"
-                                  aria-label={`Save name for ${ex.name}`}
-                                  onClick={() => void commitRename(ex.id)}
-                                >
-                                  <TickIcon />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  title="Cancel"
-                                  aria-label={`Cancel renaming ${ex.name}`}
-                                  onClick={() => setRenameExerciseId(null)}
-                                >
-                                  <CrossIcon />
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  title="Rename"
-                                  aria-label={`Rename ${ex.name}`}
-                                  onClick={() => {
-                                    setRenameExerciseId(ex.id)
-                                    setRenameExerciseName(ex.name)
-                                  }}
-                                >
-                                  <PencilIcon />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn danger"
-                                  title="Delete"
-                                  aria-label={`Delete ${ex.name}`}
-                                  onClick={async () => {
-                                    // Named in the prompt: the icons sit in a
-                                    // list of near-identical rows, so "are you
-                                    // sure?" alone would not tell an admin
-                                    // which one they are about to lose.
-                                    const ok = window.confirm(
-                                      `Delete "${ex.name}"? It will be removed from every class type that uses it.`,
-                                    )
-                                    if (!ok) return
-                                    setActionError(
-                                      await deleteExercise(ex.id, catalog.classTypes),
-                                    )
-                                  }}
-                                >
-                                  <CrossIcon />
-                                </button>
-                              </>
-                            )}
-                          </span>
-                        ) : null}
+                        <span className="icon-btn-row">
+                          {renameExerciseId === ex.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Save name"
+                                aria-label={`Save name for ${ex.name}`}
+                                onClick={() => void commitRename(ex.id)}
+                              >
+                                <TickIcon />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Cancel"
+                                aria-label={`Cancel renaming ${ex.name}`}
+                                onClick={() => setRenameExerciseId(null)}
+                              >
+                                <CrossIcon />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Rename"
+                                aria-label={`Rename ${ex.name}`}
+                                onClick={() => {
+                                  setRenameExerciseId(ex.id)
+                                  setRenameExerciseName(ex.name)
+                                }}
+                              >
+                                <PencilIcon />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn danger"
+                                title="Delete"
+                                aria-label={`Delete ${ex.name}`}
+                                onClick={async () => {
+                                  // Named in the prompt: the icons sit in a
+                                  // list of near-identical rows, so "are you
+                                  // sure?" alone would not tell an admin
+                                  // which one they are about to lose.
+                                  const ok = window.confirm(
+                                    `Delete "${ex.name}"? It will be removed from every class type that uses it.`,
+                                  )
+                                  if (!ok) return
+                                  setActionError(
+                                    await deleteExercise(ex.id, catalog.classTypes),
+                                  )
+                                }}
+                              >
+                                <CrossIcon />
+                              </button>
+                            </>
+                          )}
+                        </span>
                       </div>
                     )
                   })}
                 </div>
-                {role === 'admin' ? (
-                  <div className="add-exercise-row">
-                    <input
-                      value={newExercise}
-                      onChange={(e) => setNewExercise(e.target.value)}
-                      placeholder="New exercise"
-                    />
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      onClick={async () => {
-                        const added = await addExercise(newExercise)
-                        setActionError(added.error)
-                        if (added.error) return
-                        // Added from within a class, so it joins that class.
-                        setActionError(await toggleExercise(selected, added.id))
-                        setNewExercise('')
-                      }}
-                    >
-                      + Add
-                    </button>
-                  </div>
-                ) : null}
+                <div className="add-exercise-row">
+                  <input
+                    value={newExercise}
+                    onChange={(e) => setNewExercise(e.target.value)}
+                    placeholder="New exercise"
+                  />
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={async () => {
+                      const added = await addExercise(newExercise)
+                      setActionError(added.error)
+                      if (added.error) return
+                      // Added from within a class, so it joins that class.
+                      setActionError(await toggleExercise(selected, added.id))
+                      setNewExercise('')
+                    }}
+                  >
+                    + Add
+                  </button>
+                </div>
               </section>
+              ) : null}
               {role === 'admin' ? (
                 <section>
                   <h2>Add class type</h2>
@@ -1278,27 +1281,29 @@ export default function ClassBoard() {
                   </button>
                 </section>
               ) : null}
-              <section className="checklist-panel">
-                <h2>Equipment checklist</h2>
-                {EQUIPMENT_ITEMS.map((item) => (
-                  <label
-                    key={item.id}
-                    className={`exercise-check${equipment.includes(item.id) ? ' on' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={equipment.includes(item.id)}
-                      onChange={async () => {
-                        const next = equipment.includes(item.id)
-                          ? equipment.filter((x) => x !== item.id)
-                          : [...equipment, item.id]
-                        setActionError(await saveSettings({ equipmentChecked: next }))
-                      }}
-                    />
-                    {item.label}
-                  </label>
-                ))}
-              </section>
+              {role === 'admin' ? (
+                <section className="checklist-panel">
+                  <h2>Equipment checklist</h2>
+                  {EQUIPMENT_ITEMS.map((item) => (
+                    <label
+                      key={item.id}
+                      className={`exercise-check${equipment.includes(item.id) ? ' on' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={equipment.includes(item.id)}
+                        onChange={async () => {
+                          const next = equipment.includes(item.id)
+                            ? equipment.filter((x) => x !== item.id)
+                            : [...equipment, item.id]
+                          setActionError(await saveSettings({ equipmentChecked: next }))
+                        }}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </section>
+              ) : null}
             </aside>
           )}
         </div>
@@ -1306,7 +1311,7 @@ export default function ClassBoard() {
 
       {tab === 'seasons' && role === 'admin' && <SeasonsPanel />}
 
-      {tab === 'sessions' && staff && (
+      {tab === 'sessions' && role === 'admin' && (
         <section className="yacht-panel app-enter app-section">
           <h2>Add &amp; remove sessions</h2>
           {actionError ? <p className="form-error">{actionError}</p> : null}
@@ -1644,11 +1649,11 @@ export default function ClassBoard() {
         </section>
       )}
 
-      {tab === 'members' && <MembersPayments role={role} />}
+      {tab === 'members' && role === 'admin' && <MembersPayments role={role} />}
 
       {tab === 'clients' && role === 'admin' && <ClientAccounts />}
 
-      {tab === 'risk' && (
+      {tab === 'risk' && staff && (
         <RiskNotes members={users} status={liveMembers.status} error={liveMembers.error} />
       )}
 
@@ -1859,13 +1864,13 @@ export default function ClassBoard() {
         </section>
       )}
 
-      {tab === 'team' && (
+      {tab === 'team' && role === 'admin' && (
         <section className="yacht-panel app-enter app-section">
           <h2>Team &amp; trainers</h2>
           <p className="hint">
-            A trainer login keeps the board running when Tom is away. Trainers are client accounts
-            that have been elevated — there is no separate trainer account to create. A role change
-            takes effect when they next sign out and back in.
+            Elevate one covering trainer so they can see class lists, take role-call, and read
+            private health notes. They stay a client account underneath — a role change takes effect
+            when they next sign out and back in.
           </p>
           {liveMembers.status === 'error' ? (
             <p className="form-error">Could not load accounts: {liveMembers.error}</p>

@@ -85,7 +85,7 @@ These are working software decisions still outstanding, not setup chores:
   only that nobody presses the button for you.
 - **Member screens still read the local store for display.** Bookings, counts,
   attendance and money all come from Firestore, but a signed-in member's name,
-  plan and locked-slot list are rendered from the seed store via
+  plan and locked-slot list are rendered from the signed-in session via
   `bindMemberSession`. That binding exists only so the page renders after a
   Firebase sign-in; it grants nothing, since rules and callables check the Auth
   token. It should go once those screens read Firestore directly.
@@ -161,9 +161,10 @@ record shows a verified email, checked server-side in `requireActiveMember`. Mak
 manual approval to pay for a single class defeats the point of a drop-in, and a confirmed address is
 enough to show the account is a real person who can be invoiced.
 
-Members cannot write `billing`, `membership`, `clinical.riskNotes`, `profile.role` or
-`profile.status` on their own document — those drive what they are charged and what they can
-reach. They may write `clinical.limitations` (their own health notes) from Studio.
+Members cannot write `billing`, `membership`, `profile.role` or `profile.status` on their own
+document — those drive what they are charged and what they can reach. Private health notes live in
+`/memberHealth/{uid}` and are readable/writable by staff only (Tom + covering trainer). Clients
+never see them.
 
 Run the rules test suite after any change to `firestore.rules`:
 

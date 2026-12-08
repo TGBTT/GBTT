@@ -156,8 +156,18 @@ describe('privilege escalation is blocked', () => {
     await assertSucceeds(updateDoc(doc(db, 'users', PENDING), { 'profile.name': 'Patricia' }))
   })
 
-  it('member cannot edit staff risk notes on their own clinical record', async () => {
+  it('member cannot edit leftover clinical notes on their own profile', async () => {
     await assertFails(updateDoc(doc(memberDb(), 'users', MEMBER), { 'clinical.riskNotes': 'x' }))
+  })
+
+  it('member cannot read private health notes', async () => {
+    await assertFails(getDoc(doc(memberDb(), 'memberHealth', MEMBER)))
+  })
+
+  it('member cannot write private health notes', async () => {
+    await assertFails(
+      setDoc(doc(memberDb(), 'memberHealth', MEMBER), { limitations: 'self-serve' }),
+    )
   })
 })
 
@@ -171,10 +181,28 @@ describe('members retain the edits they should have', () => {
       updateDoc(doc(memberDb(), 'users', MEMBER), { 'preferences.showNameToClassmates': false }),
     )
   })
+})
 
-  it('member can edit their own health limitations', async () => {
+describe('private member health is staff-only', () => {
+  it('trainer can write private health notes', async () => {
     await assertSucceeds(
-      updateDoc(doc(memberDb(), 'users', MEMBER), { 'clinical.limitations': 'knee: avoid deep lunges' }),
+      setDoc(doc(trainerDb(), 'memberHealth', MEMBER), {
+        limitations: 'knee: avoid deep lunges',
+        riskNotes: 'watch landings',
+      }),
+    )
+  })
+
+  it('trainer can read private health notes', async () => {
+    await assertSucceeds(getDoc(doc(trainerDb(), 'memberHealth', MEMBER)))
+  })
+
+  it('admin can write private health notes', async () => {
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'memberHealth', MEMBER), {
+        limitations: 'shoulder caution',
+        riskNotes: '',
+      }),
     )
   })
 })

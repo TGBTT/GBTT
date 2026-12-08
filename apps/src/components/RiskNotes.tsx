@@ -1,9 +1,9 @@
 /**
- * Personal limitations and staff risk notes.
+ * Private member health notes — staff only (Tom + covering trainer).
  *
- * The roll is collapsed to a line per member and filtered rather than listed in
- * full: every record carries two text areas, so an open list of everyone is a
- * wall of fields to scroll past to reach one person.
+ * Clients never see these. The roll is collapsed to a line per member and
+ * filtered rather than listed in full: every record carries two text areas, so
+ * an open list of everyone is a wall of fields to scroll past to reach one person.
  */
 
 import { useMemo, useState } from 'react'
@@ -43,7 +43,7 @@ function RiskCard({ member }: { member: LiveMember }) {
         <p className="hint">{member.email}</p>
         {localError ? <p className="form-error">{localError}</p> : null}
         <label className="field">
-          Health notes (member)
+          Private health notes
           <FieldControl saved={isSaved('limitations')}>
             <textarea
               rows={2}
@@ -59,9 +59,8 @@ function RiskCard({ member }: { member: LiveMember }) {
             />
           </FieldControl>
         </label>
-        <p className="hint">Members can also edit these from Studio when they lock in classes.</p>
         <label className="field">
-          Staff-only risk notes
+          Extra risk notes
           <FieldControl saved={isSaved('riskNotes')}>
             <textarea
               rows={2}
@@ -77,7 +76,7 @@ function RiskCard({ member }: { member: LiveMember }) {
             />
           </FieldControl>
         </label>
-        <p className="hint">Members never see this field.</p>
+        <p className="hint">Only you and the covering trainer can see these. Clients cannot.</p>
       </div>
     </details>
   )
@@ -104,10 +103,10 @@ export function RiskNotes({
 
   return (
     <section className="yacht-panel app-enter app-section">
-      <h2>Personal limitations &amp; risk</h2>
+      <h2>Member profiles · private health</h2>
       <p className="hint">
-        Search or jump by letter, then tap a name to read or edit notes. Everyone stays collapsed so
-        the list stays scannable.
+        Search or jump by letter, then tap a name to read or edit notes. Clients never see this
+        screen or these fields.
       </p>
 
       {status === 'loading' ? <p className="hint">Loading clients…</p> : null}

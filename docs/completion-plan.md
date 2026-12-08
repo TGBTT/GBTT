@@ -6,7 +6,13 @@ and metadata work comes last, as agreed.
 
 Status of the wider migration: sessions, rosters, attendance, pricing, seasons,
 members, payments, plan changes, reminders and member preferences all read and
-write Firestore. What remains below is the tail.
+write Firestore. Class types, site content, settings, broadcast and the public
+timetable also live in Firestore. Private health notes are staff-only under
+`/memberHealth` (clients cannot read them). What remains below is the tail.
+
+**Done since this was first written:** §§1–5 (catalog, site content, settings,
+broadcast, public timetable) and the staff-role simplification (admin vs
+covering trainer). Treat those sections as historical; do not re-implement.
 
 ---
 

@@ -8,7 +8,7 @@ interface RoleCallRosterProps {
   rosterStatus: LiveStatus
   fromCache?: boolean
   error: string | null
-  members: Pick<LiveMember, 'uid' | 'name'>[]
+  members: Pick<LiveMember, 'uid' | 'name' | 'limitations' | 'riskNotes'>[]
   addMemberId: string
   onAddMemberIdChange: (id: string) => void
   complimentaryAdd?: boolean
@@ -16,6 +16,17 @@ interface RoleCallRosterProps {
   onMarkAttendance: (memberId: string, attended: boolean) => void
   onAddMember: () => void
   addBusy?: boolean
+}
+
+function staffNoteFor(
+  memberId: string | undefined,
+  members: Pick<LiveMember, 'uid' | 'limitations' | 'riskNotes'>[],
+): string | null {
+  if (!memberId) return null
+  const member = members.find((m) => m.uid === memberId)
+  if (!member) return null
+  const bits = [member.limitations.trim(), member.riskNotes.trim()].filter(Boolean)
+  return bits.length ? bits.join(' · ') : null
 }
 
 /** Tick list + walk-in add, shared by the calendar detail and the Role call overlay. */
@@ -46,7 +57,9 @@ export function RoleCallRoster({
         <p className="hint">Nobody booked into this session yet.</p>
       ) : null}
       <ul className="role-call-list">
-        {roster.map((r) => (
+        {roster.map((r) => {
+          const note = staffNoteFor(r.memberId, members)
+          return (
           <li key={`${r.memberId ?? r.displayName}`}>
             <label className={`exercise-check${r.status === 'attended' ? ' on' : ''}`}>
               <input
@@ -67,8 +80,10 @@ export function RoleCallRoster({
                     : ''}
               </span>
             </label>
+            {note ? <p className="hint role-call-note">{note}</p> : null}
           </li>
-        ))}
+          )
+        })}
       </ul>
       <div className="add-exercise-row">
         <select

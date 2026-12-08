@@ -51,31 +51,27 @@ service cloud.firestore {
     // could edit them could set their own discount or plan rate and invoice
     // themselves nothing. `role` and `status` gate access and approval.
     //
-    // `clinical.limitations` is the member's own health notes — they fill those
-    // in from Studio. Staff `riskNotes` stay frozen here; only an admin write
-    // may change them.
+    // Private health notes live under `/memberHealth/{uid}` (staff only), not
+    // on this document. Any leftover `clinical` map on the user doc is frozen
+    // for self-edits and should be cleared when staff next save notes.
     //
     // Everything else under `profile` — name, phone, contact details — stays the
     // member's own to correct. Nothing server-side reads them for money or
     // access, so a wrong phone number is a wrong phone number, not a privilege.
-    function clinicalVal(data, key) {
-      return data.get('clinical', {}).get(key, '');
-    }
-
-    function clinicalSelfEditOk() {
-      let before = resource.data.get('clinical', {});
-      let after = request.resource.data.get('clinical', {});
-      let changed = after.diff(before).affectedKeys();
-      return changed.size() == 0 || changed.hasOnly(['limitations']);
-    }
-
     function selfEditAllowed() {
       return profileVal(request.resource.data, 'role') == profileVal(resource.data, 'role')
         && profileVal(request.resource.data, 'status') == profileVal(resource.data, 'status')
         && request.resource.data.get('billing', null) == resource.data.get('billing', null)
         && request.resource.data.get('membership', null) == resource.data.get('membership', null)
-        && clinicalSelfEditOk()
-        && clinicalVal(request.resource.data, 'riskNotes') == clinicalVal(resource.data, 'riskNotes');
+        && request.resource.data.get('clinical', null) == resource.data.get('clinical', null);
+    }
+
+    // Covering trainers may strip leftover `clinical` off a user doc after
+    // moving notes into `/memberHealth`. They may not change anything else.
+    function isStaffClearingLegacyClinical() {
+      return isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clinical'])
+        && !('clinical' in request.resource.data);
     }
 
     // —— Public catalog (class types, exercises, venues, team) ——
@@ -138,15 +134,17 @@ service cloud.firestore {
       allow read: if isOwner(uid) || isStaff();
 
       // Self-registration lands in `pending` with no booking rights until an
-      // admin approves. Billing and staff clinical notes may not be self-supplied
-      // at create; members add limitations later from Studio.
+      // admin approves. Billing and private health notes may not be self-supplied
+      // at create — health lives in `/memberHealth` and only staff write it.
       allow create: if isOwner(uid)
         && profileVal(request.resource.data, 'status') == 'pending'
         && profileVal(request.resource.data, 'role') == 'member'
         && !('billing' in request.resource.data)
         && !('clinical' in request.resource.data);
 
-      allow update: if isAdmin() || (isOwner(uid) && selfEditAllowed());
+      allow update: if isAdmin()
+        || (isOwner(uid) && selfEditAllowed())
+        || isStaffClearingLegacyClinical();
       allow delete: if isAdmin();
 
       // Recurring slot locks are bookings; server-side only.
@@ -191,6 +189,12 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isAdmin();
       }
+    }
+
+    // Private health / risk notes for a client. Staff (Tom + covering trainer)
+    // only — members must never read or write these.
+    match /memberHealth/{uid} {
+      allow read, write: if isStaff();
     }
 
     // Staff working notes. Not member data, and nothing is priced off them, so
