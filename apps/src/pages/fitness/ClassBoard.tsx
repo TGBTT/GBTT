@@ -281,6 +281,26 @@ export default function ClassBoard() {
   // Archived classes are included: a session run under one still needs its name.
   const classNames = Object.fromEntries(catalog.classTypes.map((c) => [c.id, c.name]))
 
+  /** Active types plus the current value when it is archived, so selects never blank. */
+  const classSelectOptions = (currentId?: string) => {
+    const options: { id: string; label: string }[] = classes.map((c) => ({
+      id: c.id,
+      label: c.name,
+    }))
+    if (currentId && !options.some((c) => c.id === currentId)) {
+      const current = classTypeById(currentId)
+      options.unshift({
+        id: currentId,
+        label: current ? `${current.name} (archived)` : `${currentId} (archived)`,
+      })
+    }
+    return options
+  }
+
+  /** Legacy sessions stored instructorId "tom"; map that to Unassigned in the select. */
+  const instructorSelectValue = (instructorId: string | undefined) =>
+    !instructorId || instructorId === 'tom' ? '' : instructorId
+
   // The catalogue arrives after first render, so the detail panel adopts the
   // first class once it does. Selecting again is left to the admin.
   useEffect(() => {
@@ -454,6 +474,13 @@ export default function ClassBoard() {
     setActionError(null)
     setActionNote(null)
     const label = `${classTypeById(occ.classTypeId)?.name ?? occ.classTypeId} · ${occ.dayLabel} ${occ.time}`
+
+    if (week.isPast && occ.bookedCount === 0) {
+      setActionError(
+        'Past scheduled classes are kept for the record even with no bookings.',
+      )
+      return
+    }
 
     // Spell out which of the two outcomes this is before doing it, so an
     // archive is never mistaken for a delete or the other way round.
@@ -951,7 +978,7 @@ export default function ClassBoard() {
                       value={selectedOcc.dayLabel}
                       disabled={role !== 'admin' || busy}
                       onChange={(e) => {
-                        void saveSessionEdit(selectedOcc, { dayLabel: e.target.value })
+                        void editSelectedSession(selectedOcc, { dayLabel: e.target.value })
                       }}
                     >
                       {WEEKDAYS.map((d) => (
@@ -968,7 +995,7 @@ export default function ClassBoard() {
                       value={selectedOcc.time}
                       disabled={role !== 'admin' || busy}
                       onChange={(time) => {
-                        void saveSessionEdit(selectedOcc, { time })
+                        void editSelectedSession(selectedOcc, { time })
                       }}
                     />
                   </div>
@@ -980,16 +1007,16 @@ export default function ClassBoard() {
                       onChange={(e) => {
                         const nextType = classTypeById(e.target.value)
                         setSelectedTypeId(e.target.value)
-                        void saveSessionEdit(selectedOcc, {
+                        void editSelectedSession(selectedOcc, {
                           classTypeId: e.target.value,
                           className: nextType?.name,
                           cap: nextType?.cap,
                         })
                       }}
                     >
-                      {classes.map((c) => (
+                      {classSelectOptions(selectedOcc.classTypeId).map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name}
+                          {c.label}
                         </option>
                       ))}
                     </select>
@@ -997,7 +1024,7 @@ export default function ClassBoard() {
                   <label className="field">
                     Instructor / cover
                     <select
-                      value={selectedOcc.instructorId}
+                      value={instructorSelectValue(selectedOcc.instructorId)}
                       disabled={busy}
                       onChange={(e) => {
                         void saveSessionEdit(selectedOcc, { instructorId: e.target.value })
@@ -1437,9 +1464,9 @@ export default function ClassBoard() {
                       })
                     }}
                   >
-                    {classes.map((c) => (
+                    {classSelectOptions(selectedOcc.classTypeId).map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {c.label}
                       </option>
                     ))}
                   </select>
@@ -1447,7 +1474,7 @@ export default function ClassBoard() {
                 <label className="field">
                   Instructor / cover
                   <select
-                    value={selectedOcc.instructorId}
+                    value={instructorSelectValue(selectedOcc.instructorId)}
                     disabled={busy}
                     onChange={(e) => {
                       void saveSessionEdit(selectedOcc, { instructorId: e.target.value })
@@ -1505,10 +1532,19 @@ export default function ClassBoard() {
                 <button
                   type="button"
                   className="btn ghost"
-                  disabled={busy}
+                  disabled={busy || (week.isPast && selectedOcc.bookedCount === 0)}
+                  title={
+                    week.isPast && selectedOcc.bookedCount === 0
+                      ? 'Past scheduled classes are kept for the record even with no bookings.'
+                      : undefined
+                  }
                   onClick={() => removeSession(selectedOcc)}
                 >
-                  {selectedOcc.bookedCount > 0 ? 'Archive this session' : 'Delete this session'}
+                  {week.isPast && selectedOcc.bookedCount === 0
+                    ? 'Kept for records'
+                    : selectedOcc.bookedCount > 0
+                      ? 'Archive this session'
+                      : 'Delete this session'}
                 </button>
                 <button type="button" className="btn ghost" onClick={() => setSelectedOccId(null)}>
                   Done
@@ -1566,10 +1602,18 @@ export default function ClassBoard() {
               Season
               <select
                 value={selectedSeasonId}
-                disabled={!seasonsState.seasons.length}
+                disabled={
+                  seasonsState.status === 'loading' ||
+                  seasonsState.status === 'unavailable' ||
+                  !seasonsState.seasons.length
+                }
                 onChange={(e) => setSelectedSeasonId(e.target.value)}
               >
-                {!seasonsState.seasons.length ? <option value="">No seasons defined</option> : null}
+                {seasonsState.status === 'loading' ? (
+                  <option value="">Loading seasons…</option>
+                ) : !seasonsState.seasons.length ? (
+                  <option value="">No seasons defined</option>
+                ) : null}
                 {seasonsState.seasons.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} · {s.startDate} → {s.endDate}
@@ -1636,10 +1680,10 @@ export default function ClassBoard() {
           <div className="remove-occ-list">
             <h3>Remove a session</h3>
             <p className="hint">
-              A session nobody has booked is deleted outright. Once anyone has booked or attended,
-              it is archived instead — hidden from the timetable, with the roster kept so members
-              keep their record of what they attended and were charged for. Both remove it from the
-              shared Google Calendar that members subscribe to.
+              Future sessions nobody has booked can be deleted. Past scheduled classes stay visible
+              for the record even with no bookings. Once anyone has booked or attended, a session is
+              archived instead — hidden from the timetable, with the roster kept for attendance and
+              billing.
             </p>
             {sessionList.length === 0 ? (
               <p className="hint">No sessions scheduled for {week.label}.</p>
@@ -1647,6 +1691,7 @@ export default function ClassBoard() {
               <ul className="admin-session-list">
                 {sessionList.map((occ) => {
                   const type = classTypeById(occ.classTypeId)
+                  const keepPastEmpty = week.isPast && occ.bookedCount === 0
                   return (
                     <li key={occ.id}>
                       <span>
@@ -1656,10 +1701,19 @@ export default function ClassBoard() {
                       <button
                         type="button"
                         className="btn ghost"
-                        disabled={busy}
+                        disabled={busy || keepPastEmpty}
+                        title={
+                          keepPastEmpty
+                            ? 'Past scheduled classes are kept for the record even with no bookings.'
+                            : undefined
+                        }
                         onClick={() => removeSession(occ)}
                       >
-                        {occ.bookedCount > 0 ? 'Archive' : 'Delete'}
+                        {keepPastEmpty
+                          ? 'Kept for records'
+                          : occ.bookedCount > 0
+                            ? 'Archive'
+                            : 'Delete'}
                       </button>
                     </li>
                   )

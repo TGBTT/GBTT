@@ -44,6 +44,20 @@ export const EMPTY_SITE_CONTENT: LiveSiteContent = {
   waiverText: '',
 }
 
+/** Live member-app subtitle once bookings are open. */
+export const LIVE_HERO_BLURB =
+  'Sign in to lock your weekly sessions, drop in casually, or change a week when plans shift. The timetable above stays in sync with the studio.'
+
+/** Soft-launch copy that must never show once the site is live. */
+const STALE_CONSTRUCTION_BLURB =
+  /not yet fully running|No booking can be made until a later date/i
+
+/** Replace temporary under-construction blurbs with live booking copy. */
+export function normalizeSiteContent(content: LiveSiteContent): LiveSiteContent {
+  if (!STALE_CONSTRUCTION_BLURB.test(content.heroBlurb)) return content
+  return { ...content, heroBlurb: LIVE_HERO_BLURB }
+}
+
 export function subscribeSiteContent(
   onChange: (state: LiveSiteContentState) => void,
 ): () => void {
@@ -59,17 +73,23 @@ export function subscribeSiteContent(
     doc(db, 'siteContent', 'current'),
     (snap) => {
       const data = snap.data() ?? {}
-      onChange({
-        status: 'ready',
-        content: {
-          heroBlurb: String(data.heroBlurb ?? ''),
-          scheduleNarrative: String(data.scheduleNarrative ?? ''),
-          contactDisplay: String(data.contactDisplay ?? ''),
-          paymentInstructions: String(data.paymentInstructions ?? ''),
-          termsText: String(data.termsText ?? ''),
-          waiverText: String(data.waiverText ?? ''),
-        },
-      })
+      const raw: LiveSiteContent = {
+        heroBlurb: String(data.heroBlurb ?? ''),
+        scheduleNarrative: String(data.scheduleNarrative ?? ''),
+        contactDisplay: String(data.contactDisplay ?? ''),
+        paymentInstructions: String(data.paymentInstructions ?? ''),
+        termsText: String(data.termsText ?? ''),
+        waiverText: String(data.waiverText ?? ''),
+      }
+      const content = normalizeSiteContent(raw)
+      onChange({ status: 'ready', content })
+      // Admin sessions can clear the soft-launch notice from Firestore so the
+      // stored copy matches what members already see after normalize.
+      if (content.heroBlurb !== raw.heroBlurb) {
+        void setDoc(doc(db, 'siteContent', 'current'), { heroBlurb: content.heroBlurb }, { merge: true }).catch(
+          () => {},
+        )
+      }
     },
     (err) => onChange({ status: 'error', content: EMPTY_SITE_CONTENT, error: err.message }),
   )

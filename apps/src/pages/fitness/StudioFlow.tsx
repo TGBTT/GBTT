@@ -68,8 +68,14 @@ export default function StudioFlow() {
   const [verifyNote, setVerifyNote] = useState<string | null>(null)
   const [showRegister, setShowRegister] = useState(false)
   const [reshuffleFrom, setReshuffleFrom] = useState<string | null>(null)
+  const [moveSeasonLock, setMoveSeasonLock] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const clearReshuffle = () => {
+    setReshuffleFrom(null)
+    setMoveSeasonLock(false)
+  }
 
   const user = getSessionUser()
   const member = user?.role === 'member' ? user : null
@@ -212,7 +218,7 @@ export default function StudioFlow() {
   // that is no longer on the grid.
   useEffect(() => {
     setSelectedId(null)
-    setReshuffleFrom(null)
+    clearReshuffle()
     setDropIn(null)
   }, [week.weekStart])
 
@@ -366,14 +372,14 @@ export default function StudioFlow() {
     })
     if (released.error) {
       flash(null, released.error)
-      setReshuffleFrom(null)
+      clearReshuffle()
       return
     }
     const locked = await runWithOverlay(() => studioLockSessionWeek(toOcc.id), {
       working: 'Locking in your session…',
       success: 'Session locked in!',
     })
-    setReshuffleFrom(null)
+    clearReshuffle()
     flash(locked.error ? null : 'This week’s session changed.', locked.error)
   }
 
@@ -389,12 +395,12 @@ export default function StudioFlow() {
     })
     if (unlocked.committedThisWeek) {
       flash(null, COMMITTED_NOTE)
-      setReshuffleFrom(null)
+      clearReshuffle()
       return
     }
     if (unlocked.error) {
       flash(null, unlocked.error)
-      setReshuffleFrom(null)
+      clearReshuffle()
       return
     }
     const locked = await runWithOverlay(
@@ -404,7 +410,7 @@ export default function StudioFlow() {
         success: 'Session locked in!',
       },
     )
-    setReshuffleFrom(null)
+    clearReshuffle()
     flash(locked.error ? null : 'Season lock moved.', locked.error)
   }
 
@@ -528,13 +534,26 @@ export default function StudioFlow() {
                           disabled={actionBusy || selectedCurrentWeekCommitted}
                           onClick={() => {
                             setReshuffleFrom(selected.id)
+                            setMoveSeasonLock(false)
+                            flash('Pick another session on the calendar for this week only.', null)
+                          }}
+                        >
+                          Change this week
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          disabled={actionBusy || selectedCurrentWeekCommitted}
+                          onClick={() => {
+                            setReshuffleFrom(selected.id)
+                            setMoveSeasonLock(true)
                             flash(
-                              'Pick another session on the calendar to change this week, or move the whole season lock.',
+                              'Pick another session to move your every-week lock for the rest of the season.',
                               null,
                             )
                           }}
                         >
-                          Change this week
+                          Move season lock
                         </button>
                         <button
                           type="button"
@@ -552,6 +571,7 @@ export default function StudioFlow() {
                         disabled={actionBusy || selectedSlotCommitted}
                         onClick={() => {
                           setReshuffleFrom(selected.id)
+                          setMoveSeasonLock(false)
                           flash('Pick another session on the calendar for this week.', null)
                         }}
                       >
@@ -571,14 +591,11 @@ export default function StudioFlow() {
                       )
                     }
                     onClick={() => {
-                      const from = live.occurrences.find((o) => o.id === reshuffleFrom)
-                      const fromSeason =
-                        from?.slotId && lockedSlotIds.includes(from.slotId)
-                      if (fromSeason) void moveLock(reshuffleFrom, selected)
+                      if (moveSeasonLock) void moveLock(reshuffleFrom, selected)
                       else void moveWeekBooking(reshuffleFrom, selected)
                     }}
                   >
-                    Lock in here instead
+                    {moveSeasonLock ? 'Move season lock here' : 'Lock in here instead'}
                   </button>
                 ) : hasIncludedPlan ? (
                   <>
@@ -618,7 +635,7 @@ export default function StudioFlow() {
                   </button>
                 )}
                 {reshuffleFrom ? (
-                  <button type="button" className="btn ghost" onClick={() => setReshuffleFrom(null)}>
+                  <button type="button" className="btn ghost" onClick={clearReshuffle}>
                     Cancel change
                   </button>
                 ) : null}

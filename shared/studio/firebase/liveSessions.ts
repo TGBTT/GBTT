@@ -393,7 +393,7 @@ function sessionFields(
     classTypeId: input.classTypeId,
     className: input.className,
     cap: input.cap,
-    instructorId: input.instructorId ?? 'tom',
+    instructorId: input.instructorId ?? '',
     venueId: input.venueId ?? 'rec-park-centre',
     venue: input.venueId ?? 'rec-park-centre',
     durationMinutes: 60,

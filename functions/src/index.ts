@@ -1516,7 +1516,7 @@ export const generateSeasonSessions = onCall(GENERATE_OPTIONS, async (request) =
           classTypeId,
           className: String(classType.name ?? classTypeId),
           cap: Number(classType.cap ?? 20),
-          instructorId: String(slot.fields.instructorId ?? 'tom'),
+          instructorId: String(slot.fields.instructorId ?? ''),
           venueId: String(slot.fields.venueId ?? 'rec-park-centre'),
           venue: String(slot.fields.venueId ?? 'rec-park-centre'),
           durationMinutes: 60,
@@ -3089,8 +3089,18 @@ export const removeSession = onCall(callableOptions(), async (request) => {
   }
 
   const rosterSnap = await sessionRef.collection('roster').get()
+  const weekStart = String(snap.data()?.weekStart ?? '')
+  const isPastWeek = Boolean(weekStart) && weekStart < currentWeekStartKey()
 
   if (rosterSnap.empty) {
+    // Past empty sessions stay on the record so the timetable still shows what
+    // was scheduled, even when nobody booked. Future empties can still be wiped.
+    if (isPastWeek) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Past scheduled classes are kept for the record even with no bookings. Step to a current or future week to remove a class that has not run yet.',
+      )
+    }
     await sessionRef.delete()
     await db.collection('audit').add({
       type: 'removeSession',

@@ -104,10 +104,16 @@ export function WeekSessionCalendar({
   className,
 }: WeekSessionCalendarProps) {
   const times = useMemo(() => timetableTimes(byDay), [byDay])
+  // Arrays per cell so two classes at the same day+time both stay selectable.
   const lookup = useMemo(() => {
-    const map = new Map<string, ClassOccurrence>()
+    const map = new Map<string, ClassOccurrence[]>()
     for (const day of WEEKDAYS) {
-      for (const occ of byDay[day] ?? []) map.set(`${day}|${occ.time}`, occ)
+      for (const occ of byDay[day] ?? []) {
+        const key = `${day}|${occ.time}`
+        const list = map.get(key)
+        if (list) list.push(occ)
+        else map.set(key, [occ])
+      }
     }
     return map
   }, [byDay])
@@ -129,24 +135,29 @@ export function WeekSessionCalendar({
                 {formatTimetableTime(time)}
               </div>
               {WEEKDAYS.map((day) => {
-                const occ = lookup.get(`${day}|${time}`)
+                const occs = lookup.get(`${day}|${time}`) ?? []
                 return (
                   <div
                     key={`${day}-${time}`}
-                    className={`week-cal__cell${occ ? ' has-session' : ''}`}
+                    className={`week-cal__cell${occs.length ? ' has-session' : ''}${occs.length > 1 ? ' has-stack' : ''}`}
                     role="gridcell"
                   >
-                    {occ ? (
-                      <SessionBadge
-                        occ={occ}
-                        name={classNames[occ.classTypeId] ?? 'Class'}
-                        mode={mode}
-                        selected={selectedId === occ.id}
-                        held={heldIds.includes(occ.id)}
-                        seasonLocked={seasonLockedIds.includes(occ.id)}
-                        weekOnly={weekOnlyHeldIds.includes(occ.id)}
-                        onSelect={onSelect}
-                      />
+                    {occs.length ? (
+                      <div className="week-cal__stack">
+                        {occs.map((occ) => (
+                          <SessionBadge
+                            key={occ.id}
+                            occ={occ}
+                            name={classNames[occ.classTypeId] ?? 'Class'}
+                            mode={mode}
+                            selected={selectedId === occ.id}
+                            held={heldIds.includes(occ.id)}
+                            seasonLocked={seasonLockedIds.includes(occ.id)}
+                            weekOnly={weekOnlyHeldIds.includes(occ.id)}
+                            onSelect={onSelect}
+                          />
+                        ))}
+                      </div>
                     ) : null}
                   </div>
                 )
